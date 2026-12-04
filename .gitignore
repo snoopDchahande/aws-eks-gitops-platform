@@ -9,3 +9,8 @@ crash.log
 *.tfstate.*
 *.tfstate
 .terraform/
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
