@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: eks-gitops-app
+  namespace: eks-gitops-dev
+  labels:
+    app: eks-gitops-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: eks-gitops-app
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable : 0
+  template:
+    metadata:
+      labels:
+        app: eks-gitops-app
+    spec:
+      containers:
+        - name: eks-gitops-app
+          image: 677930350625.dkr.ecr.ap-southeast-2.amazonaws.com/eks-gitops-app:1.0.3
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: eks-gitops-config
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          securityContext:
+           runAsNonRoot: true
+           runAsUser: 10001
+           allowPrivilegeEscalation: false
+           capabilities:
+             drop:
+               - ALL
