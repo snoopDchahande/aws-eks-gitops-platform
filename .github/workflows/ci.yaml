@@ -50,3 +50,37 @@ jobs:
           name: application-test-report
           path: test-results.xml
           retention-days: 7
+
+  aws-authentication:
+    name: AWS OIDC Authentication
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    needs: application-test
+
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: github-actions-${{ github.run_id }}
+          role-duration-seconds: 900
+
+      - name: Verify AWS Identity
+        run: |
+          aws sts get-caller-identity
+
+      - name: Verify ECR Repository Access
+        run: |
+          aws ecr describe-images \
+            --repository-name "${{ vars.ECR_REPOSITORY }}" \
+            --region "${{ vars.AWS_REGION }}" \
+            --query 'length(imageDetails)' \
+            --output text
