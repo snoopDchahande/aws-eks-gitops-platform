@@ -228,12 +228,43 @@ jobs:
 
           echo "Waiting for application startup..."
 
-          curl --fail --silent --show-error \
-            --retry 10 \
-            --retry-delay 2 \
-            --retry-connrefused \
-            --max-time 5 \
-            http://127.0.0.1:8080/health
+          APP_READY=false
+
+          for ATTEMPT in $(seq 1 15); do
+
+            CONTAINER_RUNNING=$(docker inspect \
+              --format '{{.State.Running}}' \
+              "${CONTAINER_NAME}")
+
+            if [[ "${CONTAINER_RUNNING}" != "true" ]]; then
+              echo "::error::Application container stopped unexpectedly."
+
+              docker inspect \
+                --format '{{json .State}}' \
+                "${CONTAINER_NAME}"
+
+              exit 1
+            fi
+
+            if curl --fail --silent --show-error \
+              --connect-timeout 2 \
+              --max-time 5 \
+              http://127.0.0.1:8080/health
+            then
+              APP_READY=true
+              echo "Application is ready."
+              break
+            fi
+
+            echo "Attempt ${ATTEMPT}/15: Application not ready."
+
+            sleep 2
+          done
+
+          if [[ "${APP_READY}" != "true" ]]; then
+            echo "::error::Application failed to become ready."
+            exit 1
+          fi
 
           echo "Testing application endpoints..."
 
