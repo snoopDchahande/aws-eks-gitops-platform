@@ -105,12 +105,70 @@ jobs:
           if-no-files-found: error
 
 
+  security-scan:
+    name: Trivy Vulnerability Scanning
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    needs: docker-build
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Download Docker Image Artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: application-image
+          path: .
+          digest-mismatch: error
+
+      - name: Verify Image Artifact
+        run: |
+          test -s application-image.tar
+          ls -lh application-image.tar
+
+      - name: Generate Vulnerability Report
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          input: application-image.tar
+          scanners: vuln
+          vuln-type: os,library
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: false
+          format: json
+          output: trivy-report.json
+          exit-code: '0'
+
+      - name: Enforce Security Quality Gate
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          input: application-image.tar
+          scanners: vuln
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+          ignore-unfixed: false
+          format: table
+          exit-code: '1'
+
+      - name: Upload Vulnerability Report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy-vulnerability-report
+          path: trivy-report.json
+          retention-days: 7
+          if-no-files-found: error
+
+
   aws-authentication:
     name: AWS OIDC Authentication
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
-    needs: docker-build
+    needs: security-scan
 
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
 
