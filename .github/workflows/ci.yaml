@@ -166,19 +166,91 @@ jobs:
 
 
   aws-authentication:
-    name: AWS OIDC Authentication
+    name: Publish Docker Image to ECR
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-
+    timeout-minutes: 15
     needs: security-scan
-
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
 
     permissions:
       contents: read
       id-token: write
 
+    env:
+      IMAGE_NAME: eks-gitops-app
+      IMAGE_TAG: ${{ github.sha }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+
     steps:
+      - name: Download Scanned Docker Image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: application-image
+          path: .
+          digest-mismatch: error
+
+      - name: Verify Docker Image Artifact
+        run: |
+          test -s application-image.tar
+          ls -lh application-image.tar
+
+      - name: Load Docker Image
+        run: |
+          docker load \
+            --input application-image.tar
+
+      - name: Verify Loaded Docker Image
+        run: |
+          docker image inspect \
+            "${IMAGE_NAME}:${IMAGE_TAG}" \
+            --format 'ID={{.Id}} User={{.Config.User}} OS={{.Os}} Architecture={{.Architecture}}'
+
+      - name: Run Application Smoke Tests
+        run: |
+          set -euo pipefail
+
+          CONTAINER_NAME="eks-gitops-smoke-test"
+
+          cleanup() {
+            docker logs "${CONTAINER_NAME}" || true
+            docker rm -f "${CONTAINER_NAME}" || true
+          }
+
+          trap cleanup EXIT
+
+          docker run -d \
+            --name "${CONTAINER_NAME}" \
+            -p 127.0.0.1:8080:8080 \
+            -e APP_ENV=ci \
+            -e APP_VERSION="${IMAGE_TAG}" \
+            "${IMAGE_NAME}:${IMAGE_TAG}"
+
+          echo "Waiting for application startup..."
+
+          curl --fail --silent --show-error \
+            --retry 10 \
+            --retry-delay 2 \
+            --retry-connrefused \
+            --max-time 5 \
+            http://127.0.0.1:8080/health
+
+          echo "Testing application endpoints..."
+
+          curl --fail --silent --show-error \
+            http://127.0.0.1:8080/
+
+          curl --fail --silent --show-error \
+            http://127.0.0.1:8080/ready
+
+          echo "Verifying non-root container user..."
+
+          USER_ID=$(docker exec "${CONTAINER_NAME}" id -u)
+
+          test "${USER_ID}" = "10001"
+
+          echo "Application smoke tests passed successfully."
+
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
@@ -198,3 +270,129 @@ jobs:
             --region "${{ vars.AWS_REGION }}" \
             --query 'length(imageDetails)' \
             --output text
+
+      - name: Authenticate Docker to Amazon ECR
+        run: |
+          set -euo pipefail
+
+          AWS_ACCOUNT_ID=$(aws sts get-caller-identity \
+            --query Account \
+            --output text)
+
+          ECR_REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+
+          ECR_URI="${ECR_REGISTRY}/${ECR_REPOSITORY}"
+
+          aws ecr get-login-password \
+            --region "${AWS_REGION}" |
+            docker login \
+              --username AWS \
+              --password-stdin "${ECR_REGISTRY}"
+
+          echo "ECR_REGISTRY=${ECR_REGISTRY}" >> "$GITHUB_ENV"
+          echo "ECR_URI=${ECR_URI}" >> "$GITHUB_ENV"
+
+          echo "ECR authentication completed successfully."
+
+
+      - name: Check Existing Image Tag
+        run: |
+          set -euo pipefail
+
+          LOCAL_IMAGE_ID=$(docker image inspect \
+            "${IMAGE_NAME}:${IMAGE_TAG}" \
+            --format '{{.Id}}')
+
+          echo "LOCAL_IMAGE_ID=${LOCAL_IMAGE_ID}" >> "$GITHUB_ENV"
+
+          if aws ecr describe-images \
+            --repository-name "${ECR_REPOSITORY}" \
+            --image-ids imageTag="${IMAGE_TAG}" \
+            --region "${AWS_REGION}" \
+            --output json > existing-image.json 2> ecr-error.log
+          then
+            echo "Image tag already exists in ECR."
+
+            docker pull "${ECR_URI}:${IMAGE_TAG}"
+
+            REMOTE_IMAGE_ID=$(docker image inspect \
+              "${ECR_URI}:${IMAGE_TAG}" \
+              --format '{{.Id}}')
+
+            if [[ "${LOCAL_IMAGE_ID}" != "${REMOTE_IMAGE_ID}" ]]; then
+              echo "::error::Immutable tag exists with different image content."
+              exit 1
+            fi
+
+            echo "Image content matches. Duplicate push not required."
+            echo "IMAGE_EXISTS=true" >> "$GITHUB_ENV"
+
+          elif grep -q "ImageNotFoundException" ecr-error.log; then
+            echo "Image tag does not exist. Publishing is allowed."
+            echo "IMAGE_EXISTS=false" >> "$GITHUB_ENV"
+
+          else
+            cat ecr-error.log
+            exit 1
+          fi
+
+      - name: Tag Docker Image for ECR
+        if: env.IMAGE_EXISTS == 'false'
+        run: |
+          set -euo pipefail
+
+          docker tag \
+            "${IMAGE_NAME}:${IMAGE_TAG}" \
+            "${ECR_URI}:${IMAGE_TAG}"
+
+          echo "Docker image tagged successfully."
+
+      - name: Push Docker Image to Amazon ECR
+        if: env.IMAGE_EXISTS == 'false'
+        run: |
+          set -euo pipefail
+
+          docker push "${ECR_URI}:${IMAGE_TAG}"
+
+          echo "Docker image published successfully."
+
+      - name: Verify Published Image
+        run: |
+          set -euo pipefail
+
+          IMAGE_DIGEST=$(aws ecr describe-images \
+            --repository-name "${ECR_REPOSITORY}" \
+            --image-ids imageTag="${IMAGE_TAG}" \
+            --region "${AWS_REGION}" \
+            --query 'imageDetails[0].imageDigest' \
+            --output text)
+
+          if [[ ! "${IMAGE_DIGEST}" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::Invalid or missing image digest."
+            exit 1
+          fi
+
+          docker pull "${ECR_URI}@${IMAGE_DIGEST}"
+
+          PUBLISHED_IMAGE_ID=$(docker image inspect \
+            "${ECR_URI}@${IMAGE_DIGEST}" \
+            --format '{{.Id}}')
+
+          if [[ "${LOCAL_IMAGE_ID}" != "${PUBLISHED_IMAGE_ID}" ]]; then
+            echo "::error::Published image does not match scanned image."
+            exit 1
+          fi
+
+          echo "IMAGE_DIGEST=${IMAGE_DIGEST}" >> "$GITHUB_ENV"
+
+          echo "Published image verification successful."
+          echo "Image: ${ECR_URI}:${IMAGE_TAG}"
+          echo "Digest: ${IMAGE_DIGEST}"
+
+
+      - name: Logout from Amazon ECR
+        if: always()
+        run: |
+          if [[ -n "${ECR_REGISTRY:-}" ]]; then
+            docker logout "${ECR_REGISTRY}"
+          fi
