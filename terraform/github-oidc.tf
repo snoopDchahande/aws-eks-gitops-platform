@@ -29,7 +29,7 @@ resource "aws_iam_role" "github_actions" {
         Condition = {
           StringEquals = {
             "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-            "token.actions.githubusercontent.com:sub" = "repo:snoopDchahande/aws-eks-gitops-platform:ref:refs/heads/main"
+            "token.actions.githubusercontent.com:sub" = "repo:snoopDchahande@90820887/aws-eks-gitops-platform@1473602369:ref:refs/heads/main"
           }
         }
       }

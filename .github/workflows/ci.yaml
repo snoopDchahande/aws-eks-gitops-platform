@@ -65,36 +65,6 @@ jobs:
       id-token: write
 
     steps:
-      - name: Debug OIDC Token Claims
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import os
-          import json
-          import base64
-          import urllib.request
-
-          url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
-          request_token = os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]
-
-          request = urllib.request.Request(
-              url + "&audience=sts.amazonaws.com",
-              headers={"Authorization": "Bearer " + request_token}
-          )
-
-          with urllib.request.urlopen(request) as response:
-              token = json.load(response)["value"]
-
-          payload = token.split(".")[1]
-          payload += "=" * (-len(payload) % 4)
-
-          claims = json.loads(base64.urlsafe_b64decode(payload))
-
-          for key in ["iss", "aud", "sub", "repository", "ref", "event_name"]:
-              print(f"{key}: {claims.get(key)}")
-          PY
-
-
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
