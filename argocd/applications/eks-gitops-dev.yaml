@@ -1,0 +1,32 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+
+metadata:
+  name: eks-gitops-app
+  namespace: argocd
+
+spec:
+  project: eks-gitops-project
+
+  source:
+    repoURL: https://github.com/snoopDchahande/aws-eks-gitops-platform.git
+    targetRevision: main
+    path: helm/eks-gitops-app
+
+    helm:
+      releaseName: eks-gitops-app
+      valueFiles:
+        - ../../gitops/environments/dev/values.yaml
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: eks-gitops-dev
+
+  revisionHistoryLimit: 5
+
+  syncPolicy:
+    automated:
+      enabled: true
+      prune: false
+      selfHeal: true
+      allowEmpty: false

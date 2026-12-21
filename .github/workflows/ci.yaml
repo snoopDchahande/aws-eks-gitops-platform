@@ -4,10 +4,21 @@ on:
   push:
     branches:
       - main
+    paths:
+      - 'app/**'
+      - '.github/workflows/ci.yaml'
+
   pull_request:
     branches:
       - main
+    paths:
+      - 'app/**'
+      - '.github/workflows/ci.yaml'
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -175,6 +186,11 @@ jobs:
     permissions:
       contents: read
       id-token: write
+
+    outputs:
+      image_tag: ${{ steps.verify-image.outputs.image_tag }}
+      image_digest: ${{ steps.verify-image.outputs.image_digest }}
+      image_uri: ${{ steps.verify-image.outputs.image_uri }}
 
     env:
       IMAGE_NAME: eks-gitops-app
@@ -388,6 +404,7 @@ jobs:
           echo "Docker image published successfully."
 
       - name: Verify Published Image
+        id: verify-image
         run: |
           set -euo pipefail
 
@@ -415,6 +432,9 @@ jobs:
           fi
 
           echo "IMAGE_DIGEST=${IMAGE_DIGEST}" >> "$GITHUB_ENV"
+          echo "image_tag=${IMAGE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "image_digest=${IMAGE_DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "image_uri=${ECR_URI}" >> "$GITHUB_OUTPUT"
 
           echo "Published image verification successful."
           echo "Image: ${ECR_URI}:${IMAGE_TAG}"
@@ -427,3 +447,166 @@ jobs:
           if [[ -n "${ECR_REGISTRY:-}" ]]; then
             docker logout "${ECR_REGISTRY}"
           fi
+
+  gitops-update:
+    name: Update GitOps Deployment Configuration
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    needs: aws-authentication
+
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    permissions:
+      contents: write
+
+    env:
+      IMAGE_TAG: ${{ needs.aws-authentication.outputs.image_tag }}
+      IMAGE_DIGEST: ${{ needs.aws-authentication.outputs.image_digest }}
+      IMAGE_URI: ${{ needs.aws-authentication.outputs.image_uri }}
+      SOURCE_SHA: ${{ github.sha }}
+      VALUES_FILE: gitops/environments/dev/values.yaml
+
+    steps:
+      - name: Checkout GitOps Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Validate Image Metadata
+        run: |
+          set -euo pipefail
+
+          if [[ ! "${IMAGE_TAG}" =~ ^[a-f0-9]{40}$ ]]; then
+            echo "::error::Invalid image tag."
+            exit 1
+          fi
+
+          if [[ "${IMAGE_TAG}" != "${SOURCE_SHA}" ]]; then
+            echo "::error::Image tag does not match source commit."
+            exit 1
+          fi
+
+          if [[ ! "${IMAGE_DIGEST}" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::Invalid image digest."
+            exit 1
+          fi
+
+          if [[ ! "${IMAGE_URI}" =~ ^[0-9]{12}\.dkr\.ecr\.ap-southeast-2\.amazonaws\.com/eks-gitops-app$ ]]; then
+            echo "::error::Invalid ECR repository URI."
+            exit 1
+          fi
+
+          echo "Image metadata validation successful."
+
+      - name: Check Source Revision
+        run: |
+          set -euo pipefail
+
+          git fetch origin main
+
+          CURRENT_SHA=$(git rev-parse origin/main)
+
+          if [[ "${CURRENT_SHA}" != "${SOURCE_SHA}" ]]; then
+            echo "::error::Main branch has advanced. Refusing stale deployment."
+            exit 1
+          fi
+
+          echo "Source revision validation successful."
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+
+      - name: Install YAML Dependency
+        run: |
+          python -m pip install PyYAML==6.0.2
+
+
+      - name: Update GitOps Values
+        run: |
+          set -euo pipefail
+
+          python <<'PYTHON'
+          import os
+          from pathlib import Path
+          import yaml
+
+          values_file = Path(os.environ["VALUES_FILE"])
+
+          with values_file.open("r", encoding="utf-8") as file:
+              values = yaml.safe_load(file)
+
+          values["image"]["repository"] = os.environ["IMAGE_URI"]
+          values["image"]["tag"] = os.environ["IMAGE_TAG"]
+          values["config"]["APP_VERSION"] = os.environ["IMAGE_TAG"]
+
+          with values_file.open("w", encoding="utf-8") as file:
+              yaml.safe_dump(
+                  values,
+                  file,
+                  sort_keys=False,
+                  default_flow_style=False
+              )
+
+          print("GitOps values updated successfully.")
+          print("Image tag:", values["image"]["tag"])
+          print("Application version:", values["config"]["APP_VERSION"])
+          PYTHON
+
+          git diff -- "$VALUES_FILE"
+          git diff --check
+
+      - name: Validate Helm Configuration
+        run: |
+          set -euo pipefail
+
+          helm version
+
+          helm lint helm/eks-gitops-app \
+            --values "$VALUES_FILE" \
+            --strict
+
+          helm template eks-gitops-app \
+            helm/eks-gitops-app \
+            --namespace eks-gitops-dev \
+            --values "$VALUES_FILE" \
+            > rendered-manifests.yaml
+
+          grep -F "image: \"${IMAGE_URI}:${IMAGE_TAG}\"" \
+            rendered-manifests.yaml
+
+          echo "Helm configuration validation successful."
+
+
+      - name: Commit and Push GitOps Changes
+        run: |
+          set -euo pipefail
+
+          git fetch origin main
+
+          CURRENT_SHA=$(git rev-parse origin/main)
+
+          if [[ "${CURRENT_SHA}" != "${SOURCE_SHA}" ]]; then
+            echo "::error::Main branch advanced during validation."
+            exit 1
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -- "$VALUES_FILE"
+
+          if git diff --cached --quiet; then
+            echo "GitOps configuration is already up to date."
+            exit 0
+          fi
+
+          git commit -m "chore(gitops): deploy ${IMAGE_TAG}" \
+            -m "Image digest: ${IMAGE_DIGEST}"
+
+          git push origin HEAD:main
+
+          echo "GitOps configuration published successfully."
