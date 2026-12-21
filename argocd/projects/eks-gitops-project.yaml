@@ -1,0 +1,31 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+
+metadata:
+  name: eks-gitops-project
+  namespace: argocd
+
+spec:
+  description: GitOps project for AWS EKS application deployments
+
+  sourceRepos:
+    - https://github.com/snoopDchahande/aws-eks-gitops-platform.git
+
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: eks-gitops-dev
+
+  clusterResourceWhitelist: []
+
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: ConfigMap
+
+    - group: ""
+      kind: Service
+
+    - group: apps
+      kind: Deployment
+
+  orphanedResources:
+    warn: true
