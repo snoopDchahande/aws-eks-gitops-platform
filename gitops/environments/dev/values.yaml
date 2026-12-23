@@ -1,11 +1,11 @@
 replicaCount: 2
 image:
   repository: 985416473883.dkr.ecr.ap-south-1.amazonaws.com/eks-gitops-app
-  tag: "1.0.3"
+  tag: 2e6aa6c9ac16b7054e62528dcc3acc7c92cbd035
   pullPolicy: IfNotPresent
 config:
   APP_ENV: dev
-  APP_VERSION: "1.0.3"
+  APP_VERSION: 2e6aa6c9ac16b7054e62528dcc3acc7c92cbd035
 service:
   type: ClusterIP
   port: 80
@@ -30,12 +30,10 @@ readinessProbe:
   initialDelaySeconds: 5
   periodSeconds: 5
 automountServiceAccountToken: false
-
 podSecurityContext:
   fsGroup: 10001
   seccompProfile:
     type: RuntimeDefault
-
 securityContext:
   runAsNonRoot: true
   runAsUser: 10001
@@ -44,19 +42,15 @@ securityContext:
   readOnlyRootFilesystem: true
   capabilities:
     drop:
-      - ALL
-
+    - ALL
 volumes:
-  - name: tmp
-    emptyDir:
-      sizeLimit: 64Mi
-
+- name: tmp
+  emptyDir:
+    sizeLimit: 64Mi
 volumeMounts:
-  - name: tmp
-    mountPath: /tmp
-
+- name: tmp
+  mountPath: /tmp
 autoscaling:
   enabled: false
-
 ingress:
   enabled: false
