@@ -1,6 +1,7 @@
 $ErrorActionPreference = "Stop"
 
-$REGION = "ap-southeast-2"
+$REGION = "ap-south-1"
+$AWS_PROFILE = "devops-new"
 $CLUSTER_NAME = "eks-gitops-dev"
 
 $PROJECT_ROOT = Split-Path -Parent $PSScriptRoot
@@ -27,6 +28,27 @@ if(-not(Test-Path -LiteralPath $TFVARS_FILE -PathType Leaf)) {
 
 Write-Host "Prerequisite validation successful." -ForegroundColor Green
 
+# Validate AWS account identity
+
+$EXPECTED_ACCOUNT_ID = "985416473883"
+
+$CURRENT_ACCOUNT_ID = aws sts get-caller-identity `
+    --profile $AWS_PROFILE `
+    --region $REGION `
+    --query Account `
+    --output text `
+    --no-cli-pager
+
+if ($LASTEXITCODE -ne 0) {
+    throw "Failed to verify AWS account identity."
+}
+
+if ($CURRENT_ACCOUNT_ID -ne $EXPECTED_ACCOUNT_ID) {
+    throw "Unexpected AWS account. Execution stopped."
+}
+
+Write-Host "AWS account verification successful." -ForegroundColor Green
+
 # Detect current public IP
 
 $CURRENT_IP = (Invoke-RestMethod `
@@ -52,7 +74,7 @@ Write-Host "Current public CIDR: $CURRENT_CIDR" -ForegroundColor Cyan
 $CLUSTER_JSON = aws eks describe-cluster `
     --name $CLUSTER_NAME `
     --region $REGION `
-    --profile default `
+    --profile $AWS_PROFILE `
     --output json `
     --no-cli-pager
 
@@ -191,7 +213,7 @@ Write-Host "Verifying kubernetes connectivity..." -ForegroundColor Cyan
 aws eks update-kubeconfig `
     --name $CLUSTER_NAME `
     --region $REGION `
-    --profile default
+    --profile $AWS_PROFILE
 
 if ($LASTEXITCODE -ne 0) {
     throw "Failed to update kubeconfig."

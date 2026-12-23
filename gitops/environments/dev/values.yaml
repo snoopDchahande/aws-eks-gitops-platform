@@ -1,11 +1,11 @@
 replicaCount: 2
 image:
-  repository: 677930350625.dkr.ecr.ap-southeast-2.amazonaws.com/eks-gitops-app
-  tag: 43b7562667214fe5d4d603d94897dd3d17014a2b
+  repository: 985416473883.dkr.ecr.ap-south-1.amazonaws.com/eks-gitops-app
+  tag: "1.0.3"
   pullPolicy: IfNotPresent
 config:
   APP_ENV: dev
-  APP_VERSION: 43b7562667214fe5d4d603d94897dd3d17014a2b
+  APP_VERSION: "1.0.3"
 service:
   type: ClusterIP
   port: 80

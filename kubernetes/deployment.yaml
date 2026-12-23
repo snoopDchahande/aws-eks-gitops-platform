@@ -22,7 +22,7 @@ spec:
     spec:
       containers:
         - name: eks-gitops-app
-          image: 677930350625.dkr.ecr.ap-southeast-2.amazonaws.com/eks-gitops-app:1.0.3
+          image: 985416473883.dkr.ecr.ap-south-1.amazonaws.com/eks-gitops-app:1.0.3
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080

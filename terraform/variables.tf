@@ -1,7 +1,6 @@
 variable "aws_region" {
   description = "ASW region for infrastructure"
   type        = string
-  default     = "ap-southeast-2"
 }
 
 variable "project_name" {
@@ -26,7 +25,6 @@ variable "vpc_cidr" {
 variable "availability_zones" {
   description = "Availability zones for subnets"
   type        = list(string)
-  default     = ["ap-southeast-2a", "ap-southeast-2b"]
 }
 
 variable "public_subnet_cidrs" {
@@ -38,4 +36,14 @@ variable "public_subnet_cidrs" {
 variable "private_subnet_cidrs" {
   description = "CIDR blocks for private subnets"
   default     = ["10.0.11.0/24", "10.0.12.0/24"]
+}
+
+variable "aws_profile" {
+  description = "AWS CLI profile for authentication"
+  type        = string
+}
+
+variable "aws_account_id" {
+  description = "Allowed AWS account ID"
+  type        = string
 }

@@ -305,10 +305,29 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
           role-session-name: github-actions-${{ github.run_id }}
           role-duration-seconds: 900
+          allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
 
       - name: Verify AWS Identity
+        env:
+          EXPECTED_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
         run: |
-          aws sts get-caller-identity
+          set -euo pipefail
+
+          if [[ ! "${EXPECTED_ACCOUNT_ID}" =~ ^[0-9]{12}$ ]]; then
+            echo "Invalid or missing expected AWS account ID."
+            exit 1
+          fi
+
+          CURRENT_ACCOUNT_ID=$(aws sts get-caller-identity \
+            --query Account \
+            --output text)
+
+          if [[ "${CURRENT_ACCOUNT_ID}" != "${EXPECTED_ACCOUNT_ID}" ]]; then
+            echo "ERROR: AWS account mismatch."
+            exit 1
+          fi
+
+          echo "AWS account verification successful."
 
       - name: Verify ECR Repository Access
         run: |
@@ -466,6 +485,9 @@ jobs:
       IMAGE_URI: ${{ needs.aws-authentication.outputs.image_uri }}
       SOURCE_SHA: ${{ github.sha }}
       VALUES_FILE: gitops/environments/dev/values.yaml
+      AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
 
     steps:
       - name: Checkout GitOps Repository
@@ -493,8 +515,20 @@ jobs:
             exit 1
           fi
 
-          if [[ ! "${IMAGE_URI}" =~ ^[0-9]{12}\.dkr\.ecr\.ap-southeast-2\.amazonaws\.com/eks-gitops-app$ ]]; then
-            echo "::error::Invalid ECR repository URI."
+          if [[ ! "${AWS_ACCOUNT_ID}" =~ ^[0-9]{12}$ ]]; then
+            echo "::error::Invalid AWS account ID."
+            exit 1
+          fi
+
+          if [[ -z "${AWS_REGION}" || -z "${ECR_REPOSITORY}" ]]; then
+            echo "::error::Missing ECR configuration."
+            exit 1
+          fi
+
+          EXPECTED_ECR_URI="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPOSITORY}"
+
+          if [[ "${IMAGE_URI}" != "${EXPECTED_ECR_URI}" ]]; then
+            echo "::error::Unexpected ECR repository URI."
             exit 1
           fi
 
