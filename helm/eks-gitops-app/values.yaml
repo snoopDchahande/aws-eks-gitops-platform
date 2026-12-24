@@ -67,3 +67,6 @@ autoscaling:
 
 ingress:
   enabled: false
+
+networkPolicy:
+  enabled: false
