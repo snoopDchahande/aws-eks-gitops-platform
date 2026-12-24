@@ -24,9 +24,20 @@ spec:
 
   revisionHistoryLimit: 5
 
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      name: eks-gitops-app
+      namespace: eks-gitops-dev
+      jsonPointers:
+        - /spec/replicas
+
   syncPolicy:
     automated:
       enabled: true
       prune: false
       selfHeal: true
       allowEmpty: false
+
+    syncOptions:
+      - RespectIgnoreDifferences=true

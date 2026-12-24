@@ -20,15 +20,14 @@ spec:
   namespaceResourceWhitelist:
     - group: ""
       kind: ConfigMap
-
     - group: ""
       kind: Service
-
     - group: apps
       kind: Deployment
-
     - group: networking.k8s.io
       kind: NetworkPolicy
+    - group: autoscaling
+      kind: HorizontalPodAutoscaler
 
   orphanedResources:
     warn: true
