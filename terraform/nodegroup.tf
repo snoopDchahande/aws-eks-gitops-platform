@@ -75,7 +75,8 @@ resource "aws_eks_node_group" "main" {
   depends_on = [
     aws_iam_role_policy_attachment.eks_node_worker,
     aws_iam_role_policy_attachment.eks_node_ecr,
-    aws_iam_role_policy_attachment.eks_node_cni,
+    aws_eks_addon.vpc_cni,
+    aws_eks_addon.pod_identity_agent,
     aws_route.private_nat,
     aws_route_table_association.private
   ]
@@ -85,5 +86,3 @@ resource "aws_eks_node_group" "main" {
     ManagedBy   = "Terraform"
   }
 }
-
-

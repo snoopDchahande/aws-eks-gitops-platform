@@ -6,10 +6,16 @@ resource "aws_eks_addon" "vpc_cni" {
   resolve_conflicts_on_create = "OVERWRITE"
   resolve_conflicts_on_update = "OVERWRITE"
 
+  pod_identity_association {
+    role_arn        = aws_iam_role.vpc_cni.arn
+    service_account = "aws-node"
+  }
+
   depends_on = [
-    aws_iam_role_policy_attachment.eks_node_cni,
-    aws_eks_node_group.main
+    aws_iam_role_policy_attachment.vpc_cni,
+    aws_eks_addon.pod_identity_agent
   ]
+
   tags = {
     Name        = "${var.cluster_name}-vpc-cni"
     environment = var.environment
@@ -36,7 +42,6 @@ resource "aws_eks_addon" "kube_proxy" {
   }
 }
 
-
 resource "aws_eks_addon" "coredns" {
   cluster_name  = aws_eks_cluster.main.name
   addon_name    = "coredns"
@@ -56,7 +61,6 @@ resource "aws_eks_addon" "coredns" {
   }
 }
 
-
 resource "aws_eks_addon" "pod_identity_agent" {
   cluster_name  = aws_eks_cluster.main.name
   addon_name    = "eks-pod-identity-agent"
@@ -66,7 +70,7 @@ resource "aws_eks_addon" "pod_identity_agent" {
   resolve_conflicts_on_update = "OVERWRITE"
 
   depends_on = [
-    aws_eks_node_group.main
+    aws_iam_role_policy_attachment.eks_node_worker
   ]
 
   tags = {
