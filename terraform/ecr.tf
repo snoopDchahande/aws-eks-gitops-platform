@@ -26,12 +26,13 @@ resource "aws_ecr_lifecycle_policy" "app" {
     rules = [
       {
         rulePriority = 1
-        description  = "keep only latest 10 images"
+        description  = "Expire eligible untagged images older than 7 days"
 
         selection = {
-          tagStatus   = "any"
-          countType   = "imageCountMoreThan"
-          countNumber = 10
+          tagStatus   = "untagged"
+          countType   = "sinceImagePushed"
+          countUnit   = "days"
+          countNumber = 7
         }
 
         action = {
@@ -39,8 +40,5 @@ resource "aws_ecr_lifecycle_policy" "app" {
         }
       }
     ]
-    }
-
-  )
-
+  })
 }
