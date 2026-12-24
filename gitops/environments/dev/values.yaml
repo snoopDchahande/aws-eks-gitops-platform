@@ -1,7 +1,7 @@
 replicaCount: 2
 image:
   repository: 985416473883.dkr.ecr.ap-south-1.amazonaws.com/eks-gitops-app
-  tag: failure-test-invalid-image
+  tag: 2e6aa6c9ac16b7054e62528dcc3acc7c92cbd035
   pullPolicy: IfNotPresent
 config:
   APP_ENV: dev
