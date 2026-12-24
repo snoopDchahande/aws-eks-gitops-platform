@@ -61,4 +61,4 @@ networkPolicy:
   enabled: true
 podDisruptionBudget:
   enabled: true
-  minAvailable: 1
+  minAvailable: 2
