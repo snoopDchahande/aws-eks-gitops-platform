@@ -59,3 +59,6 @@ ingress:
   enabled: false
 networkPolicy:
   enabled: true
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
