@@ -213,7 +213,8 @@ Write-Host "Verifying kubernetes connectivity..." -ForegroundColor Cyan
 aws eks update-kubeconfig `
     --name $CLUSTER_NAME `
     --region $REGION `
-    --profile $AWS_PROFILE
+    --profile $AWS_PROFILE `
+    --alias eks-gitops-dev-mumbai
 
 if ($LASTEXITCODE -ne 0) {
     throw "Failed to update kubeconfig."
